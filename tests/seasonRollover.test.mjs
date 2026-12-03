@@ -11,6 +11,7 @@ test('unplayed public profile uses placeholders without mutating numeric state',
   assert.equal(player.points,0);assert.equal(player.place,1);
   assert.equal(currentSeasonDisplayPlayer({...player,matches:1}).points,0);
   assert.equal(currentSeasonDisplayPlayer({...player,points:800}).points,800);
+  assert.equal(currentSeasonDisplayPlayer({...player,points:800,rankLetter:'B'}).rankLetter,'B');
 });
 
 test('autumn profile and logs use frozen archive, league scope, and correct starting points', async () => {

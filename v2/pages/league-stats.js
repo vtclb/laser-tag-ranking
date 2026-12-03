@@ -1,4 +1,4 @@
-import { getCurrentLeagueLiveStats, getCurrentSeason } from '../core/dataHub.js?v=20260908-log-dates1';
+import { getCurrentLeagueLiveStats, getCurrentSeason } from '../core/dataHub.js?v=20261203-season-reset1';
 import { DEBUG, debugLog, debugWarn } from '../core/debug.js';
 import { normalizeLeague, leagueLabelUA } from '../core/naming.js';
 import { getRouteState } from '../core/utils.js';
@@ -95,7 +95,7 @@ function tableRowMarkup(player, league) {
   const isInactive = !isSeasonActive(player);
   const deltaText = isInactive ? '—' : fmtSigned(deltaValue);
   return `<tr class="league-ranking-table__row league-ranking-table__row--rank-${rankKey}${isInactive ? ' league-ranking-table__row--inactive' : ''}" data-href="${href}" tabindex="0" role="link" aria-label="Профіль ${esc(player.nickname)}">
-    <td class="league-ranking-table__cell league-ranking-table__cell--place">${player.place ? `#${player.place}` : '—'}</td>
+    <td class="league-ranking-table__cell league-ranking-table__cell--place">${!isInactive && player.place ? `#${player.place}` : '—'}</td>
     <td class="league-ranking-table__cell league-ranking-table__cell--player">
       <span class="league-player-cell">
         <span class="league-rank-badge ${rankClass(rank)}">${esc(rank)}</span>
@@ -103,7 +103,7 @@ function tableRowMarkup(player, league) {
         <span class="league-player-cell__name">${esc(player.nickname)}</span>
       </span>
     </td>
-    <td class="league-ranking-table__cell league-ranking-table__cell--points">${esc(player.points ?? 0)}</td>
+    <td class="league-ranking-table__cell league-ranking-table__cell--points">${isInactive && Number(player.points || 0) === 0 ? '—' : esc(player.points ?? 0)}</td>
     <td class="league-ranking-table__cell league-ranking-table__cell--num">${seasonStatValue(player, 'matches')}</td>
     <td class="league-ranking-table__cell league-ranking-table__cell--num">${seasonStatValue(player, 'battles')}</td>
     <td class="league-ranking-table__cell league-ranking-table__cell--num">${isInactive ? '—' : esc(winRateText(player.winRate))}</td>
@@ -138,8 +138,8 @@ function renderSeasonNotice(root, league, data) {
 
   const isKids = league === 'kids';
   root.hidden = false;
-  root.innerHTML = `<strong>Сезон ще не стартував</strong>
-    <span>${isKids ? 'Поки показуємо стартовий рейтинг дитячої ліги.' : 'Поки показуємо стартові рейтинги гравців.'}</span>`;
+  root.innerHTML = `<strong>У сезоні ще немає зіграних партій</strong>
+    <span>Очікуємо перші результати нового сезону.</span>`;
 }
 
 function statCard({ label, value, level = 'secondary', icon = '', divider = false, progress = null }) {
@@ -299,7 +299,7 @@ function rankDistributionBlock(distribution = {}, activePlayersCount = 0) {
 
   const chips = RANKS.map((rank) => {
     const count = Number(distribution[rank] || 0);
-    return `<span class="league-rank-chip league-rank-chip--${rank.toLowerCase()}"><span class="league-rank-chip__rank">${esc(rank)}</span><span class="league-rank-chip__count">${count}</span></span>`;
+    return `<span class="league-rank-chip league-rank-chip--${rank.toLowerCase()}"><span class="league-rank-chip__rank">${esc(rank)}</span><span class="league-rank-chip__count">${activePlayersCount ? count : '—'}</span></span>`;
   }).join('');
 
   return `<div class="league-rank-summary">
@@ -371,11 +371,11 @@ function renderGameDaySection(lastGameDay, league) {
         <div class="league-game-day-stats">
           <div class="league-game-day-stat">
             <span class="league-game-day-stat__label">\u0406\u0433\u0440\u0438</span>
-            <span class="league-game-day-stat__value">${esc(day.matchesCount || 0)}</span>
+            <span class="league-game-day-stat__value">${esc(day.date ? day.matchesCount || 0 : '—')}</span>
           </div>
           <div class="league-game-day-stat">
             <span class="league-game-day-stat__label">\u0411\u043e\u0457</span>
-            <span class="league-game-day-stat__value">${esc(day.battlesCount || 0)}</span>
+            <span class="league-game-day-stat__value">${esc(day.date ? day.battlesCount || 0 : '—')}</span>
           </div>
         </div>
         <div class="league-game-day-card__mvp">
@@ -399,7 +399,7 @@ function renderInfographic(root, ranksRoot, gameDayRoot, data, remainingGameDays
   const leader = leaderBoardByPoints[0] || null;
   const runnerUp = leaderBoardByPoints[1] || null;
   const leaderGap = leader && runnerUp ? Number(leader.points || 0) - Number(runnerUp.points || 0) : null;
-  const battlesPerMatch = matchesCount ? (battlesCount / matchesCount).toFixed(1) : '0.0';
+  const battlesPerMatch = matchesCount ? (battlesCount / matchesCount).toFixed(1) : '—';
   const bestGrowth = data.progress?.bestGrowth || null;
   const mvpLeader = data.progress?.mostMvp || null;
   const topRank = leader ? String(leader.rankLetter || 'F').toUpperCase() : '—';
@@ -408,7 +408,7 @@ function renderInfographic(root, ranksRoot, gameDayRoot, data, remainingGameDays
   const secondMostActive = matchLeaders[1] || null;
   const activityLead = mostActive && secondMostActive ? Math.max(0, Number(mostActive.matches || 0) - Number(secondMostActive.matches || 0)) : null;
   const totalMvp = Number(data.summary.totalMvp || 0);
-  const mvpPerMatch = matchesCount ? (totalMvp / matchesCount).toFixed(1) : '0.0';
+  const mvpPerMatch = matchesCount ? (totalMvp / matchesCount).toFixed(1) : '—';
   const averageDeltaPerMatchValue = matchesCount
     ? (activePlayers.reduce((sum, player) => sum + (Number(player.delta) || 0), 0) / matchesCount)
     : null;
@@ -467,11 +467,11 @@ function renderInfographic(root, ranksRoot, gameDayRoot, data, remainingGameDays
   <section class="league-dashboard-group league-dashboard-group--kpi">
     <h3 class="league-subtitle">Зріз сезону</h3>
     <div class="league-kpi-grid league-kpi-grid--secondary">
-    ${seasonStatCard({ label: 'Середній рейтинг ліги', value: avgRating, meta: `Сумарно ${totalLeaguePoints} pts зараз`, width: clampPercent(avgRating / 14) })}
-    ${seasonStatCard({ label: 'MVP у сезоні', value: totalMvp, meta: `${mvpPerMatch} нагороди на гру`, width: clampPercent((totalMvp / Math.max(matchesCount * 3, 1)) * 100) })}
+    ${seasonStatCard({ label: 'Середній рейтинг ліги', value: matchesCount ? avgRating : '—', meta: matchesCount ? `Сумарно ${totalLeaguePoints} pts зараз` : 'Сезон ще без результатів', width: clampPercent(avgRating / 14) })}
+    ${seasonStatCard({ label: 'MVP у сезоні', value: matchesCount ? totalMvp : '—', meta: `${mvpPerMatch} нагороди на гру`, width: clampPercent((totalMvp / Math.max(matchesCount * 3, 1)) * 100) })}
     </div>
     <div class="league-kpi-grid league-kpi-grid--tertiary">
-    ${seasonStatCard({ label: 'Ігри / середні бої', value: `${matchesCount} / ${battlesPerMatch}`, meta: `${playersCount} активних гравців`, width: clampPercent(matchesCount * 3) })}
+    ${seasonStatCard({ label: 'Ігри / середні бої', value: `${matchesCount || '—'} / ${battlesPerMatch}`, meta: playersCount ? `${playersCount} активних гравців` : 'Очікуємо першу гру', width: clampPercent(matchesCount * 3) })}
     ${seasonStatCard({ label: 'Середній приріст за гру', value: averageDeltaPerMatch, meta: leader ? `Лідер ліги зараз у ранзі ${topRank}` : 'Дані ще збираються', width: averageDeltaPerMatchWidth })}
     </div>
   </section>`;
@@ -570,7 +570,7 @@ function sortPlayers(players, sortBy, direction = 'desc') {
   const inactiveRows = [];
   (Array.isArray(players) ? players : []).forEach((player) => {
     if (isSeasonActive(player)) activeRows.push(player);
-    else if (Number(player.points || 0) > 0) inactiveRows.push(player);
+    else inactiveRows.push(player);
   });
   return [...sortGroup(activeRows), ...sortGroup(inactiveRows)];
 }
@@ -723,7 +723,7 @@ async function safeInitLeagueStatsPage(root, params = {}) {
     sortDirection: 'desc'
   };
   const hiddenPlayerSource = sourcePlayers.filter((player) => !filterPublicPlayers([player]).length);
-  const playersBase = [...(safeData.players || [])].filter((player) => isSeasonActive(player) || Number(player.points || 0) > 0);
+  const playersBase = [...(safeData.players || [])];
   const renderTables = () => {
     const filtered = filterPlayers(playersBase, state.searchTerm, hiddenPlayerSource);
     const sorted = sortPlayers(filtered, state.sortBy, state.sortDirection);

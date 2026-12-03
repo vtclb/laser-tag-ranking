@@ -269,42 +269,42 @@ async function renderRoute() {
 
     if (route === 'main') {
       if (!await mountTemplate('./pages/index.html', renderId)) return;
-      const { initHomePage } = await import('../pages/home.js?v=20261116-a11y1');
+      const { initHomePage } = await import('../pages/home.js?v=20261203-season-reset1');
       await runPageInit(route, initHomePage, {}, renderId);
       return;
     }
 
     if (route === 'seasons') {
       if (!await mountTemplate('./pages/seasons.html', renderId)) return;
-      const { initSeasonsPage } = await import('../pages/seasons.js?v=20260908-log-dates1');
+      const { initSeasonsPage } = await import('../pages/seasons.js?v=20261203-season-reset1');
       await runPageInit(route, initSeasonsPage, {}, renderId);
       return;
     }
 
     if (route === 'season') {
       if (!await mountTemplate('./pages/season.html', renderId)) return;
-      const { initSeasonPage } = await import('../pages/season.js?v=20260908-log-dates1');
+      const { initSeasonPage } = await import('../pages/season.js?v=20261203-season-reset1');
       await runPageInit(route, initSeasonPage, { season: queryParams.season, league: queryParams.league }, renderId);
       return;
     }
 
     if (route === 'league-stats') {
-      if (!await mountTemplate('./pages/league.html?v=20260908-log-dates1', renderId)) return;
-      const { initLeagueStatsPage } = await import('../pages/league-stats.js?v=20260908-log-dates1');
+      if (!await mountTemplate('./pages/league.html?v=20261203-season-reset1', renderId)) return;
+      const { initLeagueStatsPage } = await import('../pages/league-stats.js?v=20261203-season-reset1');
       await runPageInit(route, initLeagueStatsPage, { league: queryParams.league }, renderId);
       return;
     }
 
     if (route === 'gameday') {
       if (!await mountTemplate('./pages/gameday.html', renderId)) return;
-      const { initGameDayPage } = await import('../pages/gameday.js?v=20261012-mvp-weights1');
+      const { initGameDayPage } = await import('../pages/gameday.js?v=20261203-season-reset1');
       await runPageInit(route, initGameDayPage, { league: queryParams.league, date: queryParams.date }, renderId);
       return;
     }
 
     if (route === 'player') {
       if (!await mountTemplate('./pages/profile.html', renderId)) return;
-      const { initProfilePage } = await import('../pages/profile.js?v=20260908-log-dates1');
+      const { initProfilePage } = await import('../pages/profile.js?v=20261203-season-reset1');
       await runPageInit(route, initProfilePage, { league: queryParams.league, nick: queryParams.nick }, renderId);
       return;
     }

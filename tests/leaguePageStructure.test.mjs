@@ -41,8 +41,8 @@ test('league page uses one command-center hierarchy instead of stacked px cards'
 test('league page explains a season with no games without hiding starting ratings', () => {
   assert.match(template, /id="leagueSeasonNotice"/);
   assert.match(script, /renderSeasonNotice/);
-  assert.match(script, /Сезон ще не стартував/);
-  assert.match(script, /стартовий рейтинг/);
+  assert.match(script, /У сезоні ще немає зіграних партій/);
+  assert.match(script, /Очікуємо перші результати нового сезону/);
 });
 
 test('league mobile controls keep touch targets and avoid an oversized player column', () => {

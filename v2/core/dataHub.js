@@ -1,5 +1,5 @@
 // Changelog (Codex): safe rounds parsing, home snapshot top5/stats normalization, and battles/rounds consistency for Home/GameDay summaries.
-import seasonsConfig from './seasons.config.js?v=20260908-log-dates1';
+import seasonsConfig from './seasons.config.js?v=20261202-winter1';
 import { jsonp } from './utils.js';
 import { leagueLabelUA, normalizeLeague as normalizeLeagueName, normalizeLeagueKey } from './naming.js';
 import { rankFromPoints as rankFromPointsByRules } from './rankRules.js';
@@ -11,7 +11,7 @@ const cache = new Map();
 const inFlight = new Map();
 const STORAGE_PREFIX = 'lt_cache_v2::';
 const SHEET_CACHE_VERSION = 'sheets-20260905-avatars1';
-const STATIC_SEASON_CACHE_VERSION = 'static-seasons-20260831-summer2026';
+const STATIC_SEASON_CACHE_VERSION = 'static-seasons-20261202-autumn2026';
 const STATIC_SEASON_CACHE = new Map();
 let homeGamesParseCache = { ts: 0, key: '', rows: [] };
 const parsedMatchesCache = new WeakMap();
@@ -319,6 +319,7 @@ function resolveSeasonTitle(seasonMaster = {}, seasonId = '') {
 }
 
 function hasMeaningfulSeasonStats(entry = {}) {
+  if (entry.inactive === true) return false;
   const finite = (value) => Number.isFinite(value);
   const signals = [
     entry.ratingStart,
@@ -376,6 +377,7 @@ function buildSeasonEntry(row = {}, { seasonId = '', seasonTitle = '', nickname 
     league: league || profileLeagueContext || 'kids',
     leagueLabel: leagueLabelUA(league || profileLeagueContext || 'kids'),
     nickname: normalizedNick,
+    inactive: row.inactive === true,
     ratingStart,
     ratingEnd,
     delta,
@@ -472,6 +474,7 @@ export function normalizeStaticSeasonMaster(staticData = {}, seasonId = '') {
     }
     (Array.isArray(leagueData.table) ? leagueData.table : []).forEach((row) => {
       players.push({
+        inactive: row.inactive === true,
         Season: staticData.seasonId || seasonId,
         League: league,
         Nickname: row.nick || row.nickname || row.Nickname,
@@ -481,6 +484,7 @@ export function normalizeStaticSeasonMaster(staticData = {}, seasonId = '') {
         Rating_end: row.ratingEnd || row.points,
         Rating_delta: row.ratingDelta ?? row.delta,
         Games: row.games || row.matches,
+        Rounds: row.battles ?? row.rounds,
         Wins: row.wins,
         Losses: row.losses,
         Draws: row.draws,
@@ -1750,7 +1754,7 @@ function buildAwards(players = [], recentGames = [], progress = {}) {
 
 export async function getCurrentLeagueLiveStats(leagueId = 'kids') {
   const league = normalizeLeague(leagueId) || 'kids';
-  const cacheKey = `league-live-current:v2:${league}`;
+  const cacheKey = `league-live-current:v3:${seasonsConfig.currentSeasonId}:${league}`;
   let cachedEntry = readCacheEntry(cacheKey, TTL.leagueSnapshot);
   if (!cachedEntry) {
     const stored = readStorageCache(cacheKey, TTL.leagueSnapshot);
@@ -1874,7 +1878,7 @@ export async function getCurrentLeagueLiveStats(leagueId = 'kids') {
     .map((player, index) => ({ ...player, place: index + 1 }));
 
   const inactivePlayers = playersWithSeasonState
-    .filter((player) => !player.isSeasonActive && Number(player.points || 0) > 0)
+    .filter((player) => !player.isSeasonActive)
     .sort((a, b) => b.points - a.points || b.wins - a.wins || a.nickname.localeCompare(b.nickname, 'uk'));
 
   const players = [...activePlayers, ...inactivePlayers.map((player) => ({ ...player, place: null }))];
@@ -2141,6 +2145,20 @@ async function getSeasonBundle(season) {
 
   const emptySheet = { header: [], rows: [] };
 
+  if (season.isStatic) {
+    const archive = await readStaticSeason(season.id);
+    if (archive?.leagues) {
+      const leagues = Object.entries(archive.leagues);
+      return writeCache(key, {
+        matches: leagues.flatMap(([league, data]) => (data.matches || []).map((game) => ({ ...game, league }))),
+        logEntries: leagues.flatMap(([league, data]) => (data.logs || []).map((entry) => ({
+          ...entry, league, date: parseDateOnly(entry.timestamp), tsMs: parseLogTimestamp(entry.timestamp)
+        }))),
+        archivedPlayers: leagues.flatMap(([league, data]) => (data.table || []).map((player) => ({ ...player, league })))
+      });
+    }
+  }
+
   const [seasonSheet, kidsSheet, sundaySheet, gamesSheet, logsSheet] = await Promise.all([
     season.sources.seasonSheet
       ? loadSoftCritical(`${season.id}:season-sheet`, () => readSheet(season.sources.seasonSheet), null)
@@ -2288,6 +2306,19 @@ export async function getLeagueSnapshot(leagueOrOptions = 'kids', seasonIdArg) {
         matches: Array.isArray(leagueData.matches) ? leagueData.matches : []
       });
     }
+  }
+
+  if (!season.isStatic && season.id === config.currentSeasonId) {
+    const [live, sheet] = await Promise.all([
+      getCurrentLeagueLiveStats(selectedLeague),
+      readSheet('games', { limitRows: 8000, limitCols: 40 })
+    ]);
+    const matches = parseMatchesCached(sheet).filter((game) => game.league === selectedLeague && inDateRange(game.date, season.dateStart, season.dateEnd));
+    const table = live.players.map((player) => ({ ...player, nick: player.nickname, games: player.matches, mvp: player.mvp1 }));
+    return writeCache(cacheKey, { seasonId: season.id, seasonTitle: season.uiLabel, league: selectedLeague,
+      table, leaderboard: table, top3: table.filter(p => p.isSeasonActive).slice(0, 3), matches,
+      seasonStats: { games: matches.length, rounds: live.summary.battlesCount, players: live.activePlayers.length },
+      rankDistribution: live.summary.rankDistribution });
   }
 
   try {
@@ -2524,7 +2555,7 @@ export async function getSeasonMaster(seasonId) {
   if (!season) throw new Error('seasonId is required');
   if (seasonCache[season]) return seasonCache[season];
 
-  const storageKey = `season-master:v2:${season}`;
+  const storageKey = `season-master:v3:${STATIC_SEASON_CACHE_VERSION}:${season}`;
   const stored = readStorageCache(storageKey, TTL.seasonMaster);
   if (stored) {
     seasonCache[season] = stored;
@@ -2547,6 +2578,17 @@ export async function getSeasonMaster(seasonId) {
 
     const config = await loadSeasonsConfig();
     const configuredSeason = config.seasons.find((item) => item.id === season);
+    if (configuredSeason && !configuredSeason.isStatic && season === config.currentSeasonId) {
+      const leagues = {};
+      for (const league of ['sundaygames', 'kids']) {
+        const live = await getCurrentLeagueLiveStats(league);
+        leagues[league] = { summary: live.summary, table: live.players.map(player => ({
+          ...player, nick: player.nickname, games: player.matches, inactive: !player.isSeasonActive,
+          ratingStart: player.points - player.delta, ratingEnd: player.points, ratingDelta: player.delta
+        })) };
+      }
+      return store(normalizeStaticSeasonMaster({ seasonId: season, seasonTitle: configuredSeason.uiLabel, leagues }, season));
+    }
     if (configuredSeason?.isStatic) {
       const staticData = await readStaticSeason(season);
       const staticMaster = normalizeStaticSeasonMaster(staticData, season);
@@ -2927,18 +2969,21 @@ export async function getPlayerAllTimeProfile(nickOrOptions = {}) {
   return buildPlayerCareer(nick, { league });
 }
 
-export async function getPlayerSeasonLogs({ nick, seasonId } = {}) {
+export async function getPlayerSeasonLogs({ nick, seasonId, league } = {}) {
   if (!nick || !seasonId) return { groups: [], metrics: {} };
   const config = await loadSeasonsConfig();
   const season = getSeasonById(config, seasonId);
   const bundle = await getSeasonBundle(season);
   const nickname = normalizeHeader(nick);
-  const matchLogs = bundle.matches.filter((entry) => [...(entry.team1 || []), ...(entry.team2 || []), ...(entry.team3 || []), ...(entry.team4 || [])].some((name) => normalizeHeader(name) === nickname));
-  const playerLogs = (bundle.logEntries || []).filter((entry) => normalizeHeader(entry.nick) === nickname);
+  const inLeague = (entry) => !league || normalizeLeague(entry.league) === normalizeLeague(league);
+  const matchLogs = bundle.matches.filter((entry) => inLeague(entry) && [...(entry.team1 || []), ...(entry.team2 || []), ...(entry.team3 || []), ...(entry.team4 || [])].some((name) => normalizeHeader(name) === nickname));
+  const playerLogs = (bundle.logEntries || []).filter((entry) => inLeague(entry) && normalizeHeader(entry.nick) === nickname);
   const sortedByTime = [...playerLogs].sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0));
-  const firstPoints = sortedByTime.find((entry) => Number.isFinite(entry.newPoints))?.newPoints;
+  const firstLog = sortedByTime.find((entry) => Number.isFinite(entry.newPoints) && Number.isFinite(entry.delta));
+  const firstPoints = firstLog ? firstLog.newPoints - firstLog.delta : null;
   const lastPoints = [...sortedByTime].reverse().find((entry) => Number.isFinite(entry.newPoints))?.newPoints;
-  const seasonGain = Number.isFinite(firstPoints) && Number.isFinite(lastPoints) ? lastPoints - firstPoints : 0;
+  const archivedPlayer = bundle.archivedPlayers?.find((entry) => inLeague(entry) && normalizeHeader(entry.nick) === nickname);
+  const seasonGain = archivedPlayer?.ratingDelta ?? (Number.isFinite(firstPoints) && Number.isFinite(lastPoints) ? lastPoints - firstPoints : 0);
   const maxPoints = sortedByTime.reduce((max, entry) => (Number.isFinite(entry.newPoints) && entry.newPoints > max ? entry.newPoints : max), Number.NEGATIVE_INFINITY);
   const playedDays = new Set(sortedByTime.map((entry) => entry.date).filter(Boolean));
   const avgPerDay = playedDays.size ? seasonGain / playedDays.size : 0;
@@ -2986,6 +3031,7 @@ export async function getPlayerSeasonLogs({ nick, seasonId } = {}) {
 
     return {
       date,
+      pointsVerified: !season.isStatic,
       delta: dayDelta,
       closingPoints,
       entries: matches,
@@ -3069,7 +3115,7 @@ export async function getPlayerProfile(nickOrOptions = {}, leagueArg = 'kids') {
 export async function getGameDay(dateOrOptions = {}, leagueArg = 'kids') {
   const dateYMD = typeof dateOrOptions === 'object' ? (dateOrOptions.date || dateOrOptions.dateYMD) : dateOrOptions;
   const league = normalizeLeague(typeof dateOrOptions === 'object' ? (dateOrOptions.league || dateOrOptions.leagueId) : leagueArg) || 'kids';
-  const cacheKey = `gameday-full:${dateYMD || 'latest'}:${league}`;
+  const cacheKey = `gameday-full:${STATIC_SEASON_CACHE_VERSION}:${dateYMD || 'latest'}:${league}`;
   const cached = readCache(cacheKey, TTL.gameday) || readStorageCache(cacheKey, TTL.gameday);
   if (cached) return cached;
 
@@ -3099,7 +3145,22 @@ export async function getGameDay(dateOrOptions = {}, leagueArg = 'kids') {
   if (leagueSheetMissing) {
     debugWarn(`[dataHub] gameday soft fallback: ${league}-sheet unavailable, rendering from games/logs only`);
   }
-  const tableNow = parseScoreboardRows(leagueSheet || { header: [], rows: [] }, league);
+  let tableNow = parseScoreboardRows(leagueSheet || { header: [], rows: [] }, league);
+  const daySeason = getSeasonByDate(await loadSeasonsConfig(), selectedDate);
+  if (daySeason?.isStatic) {
+    const archive = await readStaticSeason(daySeason.id);
+    const archivedLeague = archive?.leagues?.[league];
+    if (archivedLeague?.table) {
+      const lastSeasonDay = (archivedLeague.matches || []).map(game => game.date).filter(Boolean).sort().at(-1);
+      const closingByNick = new Map();
+      allLogs.filter(entry => entry.league === league && inDateRange(entry.date, daySeason.dateStart, selectedDate))
+        .sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0))
+        .forEach(entry => { if (Number.isFinite(entry.newPoints)) closingByNick.set(normalizeHeader(entry.nick), entry.newPoints); });
+      tableNow = archivedLeague.table.map(player => ({ ...player,
+        points: selectedDate === lastSeasonDay ? player.points : (closingByNick.get(normalizeHeader(player.nick)) ?? player.ratingStart)
+      }));
+    }
+  }
   const nowByNick = new Map(tableNow.map((row) => [normalizeHeader(row.nick), row]));
   const dayParticipants = new Set(dayMatches.flatMap((m) => [...(m.team1 || []), ...(m.team2 || []), ...(m.team3 || []), ...(m.team4 || [])].map(normalizeHeader)));
   const deltaByNick = new Map();

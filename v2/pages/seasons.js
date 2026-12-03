@@ -1,4 +1,4 @@
-import { listSeasonMasters, getSeasonMaster, safeErrorMessage } from '../core/dataHub.js?v=20260908-log-dates1';
+import { listSeasonMasters, getSeasonMaster, safeErrorMessage } from '../core/dataHub.js?v=20261203-season-reset1';
 import { debugWarn } from '../core/debug.js';
 import { leagueLabelUA, normalizeLeague } from '../core/naming.js';
 import { rankFromPoints } from '../core/rankRules.js';

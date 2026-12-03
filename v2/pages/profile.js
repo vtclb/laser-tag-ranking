@@ -7,10 +7,11 @@ import {
   getPlayerSeasonLogs,
   getSeasonsList,
   safeErrorMessage
-} from '../core/dataHub.js?v=20260908-log-dates1';
+} from '../core/dataHub.js?v=20261203-season-reset1';
 import { buildAchievementProfile, getAchievementFamily } from '../core/achievementEngine.js?v=20260908-log-dates1';
 import { normalizeLeague, normalizeLeagueKey, leagueLabelUA } from '../core/naming.js';
 import { getNextRankProgress } from '../core/rankRules.js';
+import { currentSeasonDisplayPlayer } from '../core/seasonPresentation.js';
 import { decodeParam, getRouteState, normalizePlayerKey } from '../core/utils.js';
 import { filterPublicPlayers } from '../core/playerVisibility.js?v=20260831-private-player1';
 import { renderPageError } from '../core/pageState.js?v=20260715-load1';
@@ -233,10 +234,10 @@ function renderRankProgress({ progress, currentRank }) {
     return `<div class="profile-rank-progress-card">
       <div class="profile-rank-progress-card__head">
         <span>Прогрес рангу</span>
-        <strong>Дані рейтингу недоступні</strong>
+        <strong>Очікуємо результати сезону</strong>
       </div>
       <div class="profile-rank-progress-card__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span style="width:0%"></span></div>
-      <p class="profile-note">Потрібні коректні очки, щоб показати прогрес до наступного рангу.</p>
+      <p class="profile-note">Прогрес рангу з’явиться після першої зіграної партії.</p>
     </div>`;
   }
 
@@ -727,6 +728,7 @@ function mvpRoleLabel(mvpTotal, games) {
 }
 
 function renderPerformanceSnapshot({ livePlayer, topSeason }) {
+  if (!Number(livePlayer?.matches ?? topSeason?.matches)) return `<section class="profile-section profile-performance"><h2 class="profile-section__title">Форма гравця</h2><p class="profile-note">Ще немає партій у цьому сезоні. Форма та активність з’являться після гри.</p></section>`;
   const wins = livePlayer?.wins ?? topSeason?.wins;
   const losses = livePlayer?.losses ?? topSeason?.losses;
   const draws = livePlayer?.draws ?? topSeason?.draws;
@@ -768,6 +770,7 @@ function renderPerformanceSnapshot({ livePlayer, topSeason }) {
 }
 
 function renderPlayerAnalysis({ livePlayer, topSeason }) {
+  if (!Number(livePlayer?.matches ?? topSeason?.matches)) return '';
   const games = livePlayer?.matches ?? topSeason?.matches;
   const wr = livePlayer?.winRate ?? topSeason?.winRate ?? topSeason?.winrate;
   const mvpTotal = livePlayer?.mvpTotal ?? topSeason?.mvpTotal;
@@ -1106,7 +1109,7 @@ function renderLogs(logData) {
       <article class="profile-log-day">
         <header class="profile-log-day__head">
           <strong>${esc(group.date)}</strong>
-          <span>Δ ${esc(signed(group.delta))} · Очки ${esc(val(group.closingPoints))}</span>
+          ${group.pointsVerified !== false ? `<span>Δ ${esc(signed(group.delta))} · Очки ${esc(val(group.closingPoints))}</span>` : '<span>Історія партій · підсумкові бали у зведенні сезону</span>'}
         </header>
         ${group.entries.length
     ? `<ul class="profile-log-list">${group.entries.map((entry) => `
@@ -1242,7 +1245,7 @@ export async function initProfilePage(params = {}) {
     const liveStats = liveStatsResult.status === 'fulfilled' ? liveStatsResult.value : null;
     const currentSeason = currentSeasonResult.status === 'fulfilled' ? currentSeasonResult.value : null;
     const normalizedNick = normalizePlayerKey(nick);
-    const livePlayer = (liveStats?.players || []).find((player) => normalizePlayerKey(player.nickname) === normalizedNick) || null;
+    const livePlayer = currentSeasonDisplayPlayer((liveStats?.players || []).find((player) => normalizePlayerKey(player.nickname) === normalizedNick));
 
     if (livePlayer) {
       const previewLeagueContext = normalizeLeague(
@@ -1290,8 +1293,8 @@ export async function initProfilePage(params = {}) {
     const allTimeStats = addCurrentSeasonToAllTime(profile?.allTime || {}, currentSeasonRow, currentSeasonAlreadyArchived);
     const achievements = buildAchievementProfile({ allTime: allTimeStats, seasons: seasonRows });
     const seasonRowsById = new Map(seasonRows.map((row) => [row.seasonId, row]));
-    const topSeason = seasonRows[0] || {};
-    const currentRank = String(livePlayer?.rankLetter || topSeason?.rank || profile?.allTime?.bestRank || 'F').toUpperCase();
+    const topSeason = currentSeasonRow || (livePlayer ? {} : seasonRows[0]) || {};
+    const currentRank = String(livePlayer ? (livePlayer.rankLetter || '—') : (topSeason?.rank || profile?.allTime?.bestRank || 'F')).toUpperCase();
     const profilePoints = livePlayer?.points ?? topSeason?.ratingEnd ?? topSeason?.points;
     const rankProgress = getRankProgress(profilePoints);
 
@@ -1386,7 +1389,7 @@ export async function initProfilePage(params = {}) {
 
       logsEl.innerHTML = '<p class="profile-muted">Завантаження логів сезону…</p>';
       try {
-        const logData = await getPlayerSeasonLogs({ nick: displayNick, seasonId: state.seasonId });
+        const logData = await getPlayerSeasonLogs({ nick: displayNick, seasonId: state.seasonId, league: profileLeagueContext });
         if (token === renderToken) logsEl.innerHTML = renderLogs(logData);
       } catch (error) {
         if (token === renderToken) {
